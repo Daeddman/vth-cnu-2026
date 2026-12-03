@@ -1,0 +1,112 @@
+
+### Крок 02 - ростер ДО фіксації (DRAFT)
+$ curl -H Authorization: Bearer jwt-token-for-ProGamer#EUW http://localhost:8080/api/v1/rosters/r-101 
+HTTP/1.1 200 OK
+content-type: application/json
+
+{"id":"r-101","captainId":"p-001","mapName":"Ascent","status":"DRAFT","members":[{"slot":1,"playerId":"p-001","playerTag":"ProGamer#EUW","agentKey":"jett","roleType":"CAPTAIN"},{"slot":2,"playerId":"p-002","playerTag":"Tactician#UA","agentKey":"omen","roleType":"PLAYER"}],"_links":{"remove_agent_jett":{"href":"/api/v1/rosters/r-101/agents/jett","method":"DELETE"},"add_agent":{"href":"/api/v1/rosters/r-101/agents","method":"POST"},"transfer_captain":{"href":"/api/v1/rosters/r-101/captain","method":"PUT"},"self":{"href":"/api/v1/rosters/r-101","method":"GET"},"lock_in":{"href":"/api/v1/rosters/r-101/lock","method":"POST"},"remove_agent_omen":{"href":"/api/v1/rosters/r-101/agents/omen","method":"DELETE"}}}
+
+
+### Додаємо агента sage у слот 3
+$ curl -X POST -H Authorization: Bearer jwt-token-for-ProGamer#EUW -H Content-Type: application/json -H X-Player-Id: p-001 -d {"slot":3,"playerId":"p-003","agentKey":"sage"} http://localhost:8080/api/v1/rosters/r-101/agents 
+HTTP/1.1 200 OK
+
+
+
+### Додаємо агента sova у слот 4
+$ curl -X POST -H Authorization: Bearer jwt-token-for-ProGamer#EUW -H Content-Type: application/json -H X-Player-Id: p-001 -d {"slot":4,"playerId":"p-004","agentKey":"sova"} http://localhost:8080/api/v1/rosters/r-101/agents 
+HTTP/1.1 200 OK
+
+
+
+### Додаємо агента viper у слот 5
+$ curl -X POST -H Authorization: Bearer jwt-token-for-ProGamer#EUW -H Content-Type: application/json -H X-Player-Id: p-001 -d {"slot":5,"playerId":"p-005","agentKey":"viper"} http://localhost:8080/api/v1/rosters/r-101/agents 
+HTTP/1.1 200 OK
+
+
+
+### Крок 04 - 6-й агент у DRAFT (в обхід UI) -> 409
+$ curl -X POST -H Authorization: Bearer jwt-token-for-ProGamer#EUW -H Content-Type: application/json -H X-Player-Id: p-001 -d {"slot":5,"playerId":"p-005","agentKey":"reyna"} http://localhost:8080/api/v1/rosters/r-101/agents 
+HTTP/1.1 409 Conflict
+content-type: application/json
+
+{"code":"ROSTER_FULL","message":"Roster cannot exceed 5 members"}
+
+
+### Крок 02 - Lock-In
+$ curl -X POST -H Authorization: Bearer jwt-token-for-ProGamer#EUW -H X-Player-Id: p-001 http://localhost:8080/api/v1/rosters/r-101/lock 
+HTTP/1.1 204 No Content
+
+
+
+### Крок 02 - ростер ПІСЛЯ фіксації (LOCKED)
+$ curl -H Authorization: Bearer jwt-token-for-ProGamer#EUW http://localhost:8080/api/v1/rosters/r-101 
+HTTP/1.1 200 OK
+content-type: application/json
+
+{"id":"r-101","captainId":"p-001","mapName":"Ascent","status":"LOCKED","members":[{"slot":1,"playerId":"p-001","playerTag":"ProGamer#EUW","agentKey":"jett","roleType":"CAPTAIN"},{"slot":2,"playerId":"p-002","playerTag":"Tactician#UA","agentKey":"omen","roleType":"PLAYER"},{"slot":3,"playerId":"p-003","playerTag":"DuelistKing#NA","agentKey":"sage","roleType":"PLAYER"},{"slot":4,"playerId":"p-004","playerTag":"SentinelMaster#KR","agentKey":"sova","roleType":"PLAYER"},{"slot":5,"playerId":"p-005","playerTag":"SmokesGod#BR","agentKey":"viper","roleType":"PLAYER"}],"_links":{"submit_match":{"href":"http://localhost:8081/api/v1/matches/submit","method":"POST"},"unlock":{"href":"/api/v1/rosters/r-101/unlock","method":"POST"},"self":{"href":"/api/v1/rosters/r-101","method":"GET"}}}
+
+
+### Крок 04 - додати агента у LOCKED -> 409
+$ curl -X POST -H Authorization: Bearer jwt-token-for-ProGamer#EUW -H Content-Type: application/json -H X-Player-Id: p-001 -d {"slot":3,"playerId":"p-003","agentKey":"reyna"} http://localhost:8080/api/v1/rosters/r-101/agents 
+HTTP/1.1 409 Conflict
+content-type: application/json
+
+{"code":"ROSTER_NOT_IN_DRAFT","message":"Cannot add agent when roster status is LOCKED"}
+
+
+### Крок 04 - видалити агента з LOCKED -> 409
+$ curl -X DELETE -H Authorization: Bearer jwt-token-for-ProGamer#EUW -H X-Player-Id: p-001 http://localhost:8080/api/v1/rosters/r-101/agents/omen 
+HTTP/1.1 409 Conflict
+content-type: application/json
+
+{"code":"ROSTER_NOT_IN_DRAFT","message":"Cannot remove agent when roster status is LOCKED"}
+
+
+### Крок 05 - історія матчів ДО подачі -> 200
+$ curl http://localhost:8081/api/v1/matches/history/p-001 
+HTTP/1.1 200 OK
+content-type: application/json
+
+[]
+
+
+### Крок 05 - подача матчу без токена -> 401
+$ curl -X POST -H Content-Type: application/json -d {"rosterId":"r-101","playerId":"p-001","mapName":"Ascent","isWin":true,"roundMargin":5,"kills":22,"deaths":12,"assists":5,"combatScore":310,"isAfk":false} http://localhost:8081/api/v1/matches/submit 
+HTTP/1.1 401 Unauthorized
+Content-Type: application/json
+
+{"_links":{"self":[{"href":"/api/v1/matches/submit","templated":false}]},"_embedded":{"errors":[{"message":"Missing or invalid Bearer token"}]},"message":"Unauthorized"}
+
+
+### Крок 05 - подача матчу -> 200 + deltaRR
+$ curl -X POST -H Authorization: Bearer jwt-token-for-ProGamer#EUW -H Content-Type: application/json -d {"rosterId":"r-101","playerId":"p-001","mapName":"Ascent","isWin":true,"roundMargin":5,"kills":22,"deaths":12,"assists":5,"combatScore":310,"isAfk":false} http://localhost:8081/api/v1/matches/submit 
+HTTP/1.1 200 OK
+content-type: application/json
+
+{"matchId":"6bbc3780-cf25-416e-b229-2bc0f14adda5","deltaRR":20,"tierStatus":"MAINTAINED"}
+
+
+### Крок 05 - ростер r-101 після матчу (ARCHIVED)
+$ curl -H Authorization: Bearer jwt-token-for-ProGamer#EUW http://localhost:8080/api/v1/rosters/r-101 
+HTTP/1.1 200 OK
+content-type: application/json
+
+{"id":"r-101","captainId":"p-001","mapName":"Ascent","status":"ARCHIVED","members":[{"slot":1,"playerId":"p-001","playerTag":"ProGamer#EUW","agentKey":"jett","roleType":"CAPTAIN"},{"slot":2,"playerId":"p-002","playerTag":"Tactician#UA","agentKey":"omen","roleType":"PLAYER"},{"slot":3,"playerId":"p-003","playerTag":"DuelistKing#NA","agentKey":"sage","roleType":"PLAYER"},{"slot":4,"playerId":"p-004","playerTag":"SentinelMaster#KR","agentKey":"sova","roleType":"PLAYER"},{"slot":5,"playerId":"p-005","playerTag":"SmokesGod#BR","agentKey":"viper","roleType":"PLAYER"}],"_links":{"self":{"href":"/api/v1/rosters/r-101","method":"GET"},"unarchive":{"href":"/api/v1/rosters/r-101/unarchive","method":"POST"}}}
+
+
+### Крок 05 - історія матчів ПІСЛЯ подачі -> 200
+$ curl http://localhost:8081/api/v1/matches/history/p-001 
+HTTP/1.1 200 OK
+content-type: application/json
+
+[{"matchId":"6bbc3780-cf25-416e-b229-2bc0f14adda5","mapName":"Ascent","result":"WIN","deltaRR":20,"tierStatus":"MAINTAINED"}]
+
+
+### Крок 05 - повторна подача для того ж ростера -> 409
+$ curl -X POST -H Authorization: Bearer jwt-token-for-ProGamer#EUW -H Content-Type: application/json -d {"rosterId":"r-101","playerId":"p-001","mapName":"Ascent","isWin":true,"roundMargin":5,"kills":22,"deaths":12,"assists":5,"combatScore":310,"isAfk":false} http://localhost:8081/api/v1/matches/submit 
+HTTP/1.1 409 Conflict
+Content-Type: application/json
+
+{"_links":{"self":[{"href":"/api/v1/matches/submit","templated":false}]},"_embedded":{"errors":[{"message":"Match already submitted for roster r-101"}]},"message":"Conflict"}
+

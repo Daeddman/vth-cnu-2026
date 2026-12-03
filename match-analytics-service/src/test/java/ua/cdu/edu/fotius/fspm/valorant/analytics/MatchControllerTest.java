@@ -190,4 +190,42 @@ class MatchControllerTest {
         assertEquals(HttpStatus.OK, res.getStatus());
         assertNotNull(res.body());
     }
+
+    @Test
+    @DisplayName("GIVEN submitted match WHEN history requested THEN it contains that match with its rating (public contract)")
+    void testSubmittedMatchAppearsInHistory() {
+        Mockito.when(rankCalculatorClient.calculateRating(any()))
+                .thenReturn(new RankCalculatorClient.RankCalculationResponse(18, "MAINTAINED"));
+        Mockito.when(rosterServiceClient.getRoster(anyString(), anyString()))
+                .thenReturn(new RosterServiceClient.RosterResponse("r-101", "p-hist", "Haven", "LOCKED", null, null));
+
+        var reqPayload = new MatchController.MatchSubmissionRequest("r-101", "p-hist", "Haven", false, 3, 10, 15, 4, 180,
+                false);
+        var submitted = client.toBlocking().retrieve(HttpRequest.POST("/api/v1/matches/submit", reqPayload)
+            .header("Authorization", "Bearer jwt-token-for-ProGamer#EUW"), MatchController.MatchSubmissionResponse.class);
+
+        var history = client.toBlocking().retrieve(HttpRequest.GET("/api/v1/matches/history/p-hist"),
+                MatchController.MatchHistoryItemDto[].class);
+
+        var item = java.util.Arrays.stream(history)
+                .filter(h -> h.matchId().equals(submitted.matchId())).findFirst().orElseThrow();
+        assertEquals("Haven", item.mapName());
+        assertEquals("LOSS", item.result());
+        assertEquals(18, item.deltaRR());
+        assertEquals("MAINTAINED", item.tierStatus());
+        Mockito.verify(rosterServiceClient).archiveRoster("r-101", "Bearer jwt-token-for-ProGamer#EUW");
+    }
+
+    @Test
+    @DisplayName("GIVEN invalid round margin WHEN match submitted THEN 400 Bad Request and roster is not archived")
+    void testMatchSubmissionInvalidRoundMarginReturns400() {
+        var reqPayload = new MatchController.MatchSubmissionRequest("r-101", "p-001", "Ascent", true, 0, 22, 12, 5, 310,
+                false);
+        var req = HttpRequest.POST("/api/v1/matches/submit", reqPayload)
+            .header("Authorization", "Bearer jwt-token-for-ProGamer#EUW");
+        var ex = assertThrows(HttpClientResponseException.class,
+                () -> client.toBlocking().exchange(req, MatchController.MatchSubmissionResponse.class));
+        assertEquals(HttpStatus.BAD_REQUEST, ex.getStatus());
+        Mockito.verify(rosterServiceClient, Mockito.never()).archiveRoster(anyString(), anyString());
+    }
 }
