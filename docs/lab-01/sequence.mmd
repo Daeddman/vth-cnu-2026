@@ -1,0 +1,17 @@
+sequenceDiagram
+    actor U as Капітан
+    participant MA as Match Analytics
+    participant R as Roster Service
+    participant RC as Rank Calculator
+    participant DB as analytics_db
+
+    U->>MA: POST /api/v1/matches/submit
+    MA->>R: GET /api/v1/rosters/r-101
+    R-->>MA: status LOCKED
+    MA->>RC: POST /internal/v1/calculate-rating
+    RC-->>MA: deltaRR, tierStatus
+    MA->>R: POST /api/v1/rosters/r-101/archive
+    R-->>MA: 204
+    MA->>DB: insert matches, match_players
+    MA-->>U: 200 matchId, deltaRR, tierStatus
+    Note over MA,R: якщо запис в БД впав, викликається unarchive
