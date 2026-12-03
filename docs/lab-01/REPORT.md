@@ -25,7 +25,7 @@ ripgrep 16.0.0 (rev 669cb4c755)
 
 ### Крок 01. Запуск
 
-Форк: (посилання), гілка lab-01/setup
+Форк: https://github.com/Daeddman/vth-cnu-2026, гілка lab-01/setup
 
 make run-... в PowerShell в мене не запустився, тому запускав через gradlew.bat, кожен сервіс в окремому терміналі:
 
