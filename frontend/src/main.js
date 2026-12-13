@@ -65,14 +65,17 @@ export async function apiFetch(url, options = {}) {
     }
 }
 
+// шлях як в open-api/openapi.yaml (раніше був /health, якого в сервісах немає)
+const HEALTH_PATH = '/api/v1/health';
+
 export function prewarmCloudServices() {
     // Warmup the cloud services by calling their health endpoints
     // This is a fire-and-forget call, so we don't need to wait for it
     if (ROSTER_SERVICE && ROSTER_SERVICE !== 'mock') {
-        fetch(`${ROSTER_SERVICE}/health`).catch(() => {});
+        fetch(`${ROSTER_SERVICE}${HEALTH_PATH}`).catch(() => {});
     }
     if (ANALYTICS_SERVICE && ANALYTICS_SERVICE !== 'mock') {
-        fetch(`${ANALYTICS_SERVICE}/health`).catch(() => {});
+        fetch(`${ANALYTICS_SERVICE}${HEALTH_PATH}`).catch(() => {});
     }
 }
 
@@ -85,10 +88,12 @@ function mockServerLinks(roster) {
     const id = roster.id;
     const links = { self: { href: `/api/v1/rosters/${id}`, method: 'GET' } };
     const members = roster.members || [];
+    // як на сервері: капітанські дії тільки для поточного капітана
+    const isCaptain = roster.captainId === CURRENT_USER_ID;
     if (roster.status === 'DRAFT') {
         links.add_agent = { href: `/api/v1/rosters/${id}/agents`, method: 'POST' };
-        links.transfer_captain = { href: `/api/v1/rosters/${id}/captain`, method: 'PUT' };
-        if (members.length >= 5) links.lock_in = { href: `/api/v1/rosters/${id}/lock`, method: 'POST' };
+        if (isCaptain) links.transfer_captain = { href: `/api/v1/rosters/${id}/captain`, method: 'PUT' };
+        if (isCaptain && members.length >= 5) links.lock_in = { href: `/api/v1/rosters/${id}/lock`, method: 'POST' };
         for (const m of members) {
             links[`remove_agent_${m.agentKey}`] = { href: `/api/v1/rosters/${id}/agents/${m.agentKey}`, method: 'DELETE' };
         }
@@ -309,7 +314,10 @@ export function renderRosterUI(roster, reason = 'unknown') {
             
             const removeLink = roster._links && roster._links[`remove_agent_${member.agentKey}`];
             const hasRemovePermission = removeLink !== undefined;
-            
+            // кнопка є тільки якщо сервер дав посилання transfer_captain (lab 2, 1.2)
+            const transferLink = roster._links && roster._links.transfer_captain;
+            const canMakeCaptain = !!transferLink && member.roleType !== 'CAPTAIN' && member.playerId !== roster.captainId;
+
             grid.innerHTML += `
                 <div class="bg-valodark/90 border border-gray-700/80 rounded-lg p-3 flex items-center space-x-3 clip-card">
                     <img src="${agentIcon}"
@@ -322,6 +330,12 @@ export function renderRosterUI(roster, reason = 'unknown') {
                         </div>
                         <span class="text-[10px] font-mono text-gray-400 uppercase tracking-widest block">${member.playerTag || member.playerId}</span>
                     </div>
+                    ${canMakeCaptain ? `
+                    <button data-transfer-captain="${member.playerId}" onclick="transferCaptain('${member.playerId}')"
+                            class="text-[10px] font-mono text-amber-300 border border-amber-500/60 hover:bg-amber-900/30 px-1.5 py-0.5 rounded uppercase transition">
+                        Make captain
+                    </button>
+                    ` : ''}
                     ${hasRemovePermission ? `
                     <button onclick="removeAgent('${member.agentKey}')" class="text-gray-400 hover:text-red-500 hover:bg-red-900/20 p-1 rounded transition">
                         <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -490,6 +504,90 @@ window.removeAgent = async (agentKey) => {
 
     loadRoster();
 };
+
+// текст на випадок, якщо сервер не прислав message
+const TRANSFER_ERROR_FALLBACK = {
+    400: 'Invalid captain transfer request.',
+    403: 'Only the roster captain can transfer captaincy.',
+    404: 'Roster or player not found.',
+    409: 'Captain can be changed only while the roster is in DRAFT.'
+};
+
+function showTransferError(message) {
+    const card = document.getElementById('match-result-card');
+    if (!card) return;
+    card.innerHTML = `
+        <div class="p-4 bg-red-950/80 border border-red-500/60 rounded clip-card">
+            <span class="font-teko text-xl text-red-300 uppercase">Captain Transfer Failed</span>
+            <div id="transfer-error-text" class="text-xs font-mono text-gray-300 mt-1"></div>
+        </div>
+    `;
+    document.getElementById('transfer-error-text').textContent = message;
+}
+
+// дістає message з ErrorDto, якщо тіло не JSON - бере запасний текст по статусу
+async function readTransferError(res) {
+    const fallback = TRANSFER_ERROR_FALLBACK[res.status] || `Roster service returned ${res.status}`;
+    try {
+        const parsed = JSON.parse(await res.text());
+        return parsed?.message || parsed?._embedded?.errors?.[0]?.message || fallback;
+    } catch {
+        return fallback;
+    }
+}
+
+// Передача капітанства (lab 2, 1.2). URL і метод беремо з _links.transfer_captain,
+// після успіху робимо Re-GET, щоб кнопки відповідали новим _links.
+export async function transferCaptain(newCaptainId) {
+    if (!currentRoster) {
+        showTransferError('Roster not available. Please try again later.');
+        return;
+    }
+    const transferLink = currentRoster._links && currentRoster._links.transfer_captain;
+    if (!transferLink) {
+        showTransferError('This roster does not offer a captain transfer action.');
+        return;
+    }
+
+    if (ROSTER_SERVICE === 'mock') {
+        currentRoster.captainId = newCaptainId;
+        for (const m of currentRoster.members) {
+            m.roleType = m.playerId === newCaptainId ? 'CAPTAIN' : 'PLAYER';
+        }
+        currentRoster._links = mockServerLinks(currentRoster);
+        renderRosterUI(currentRoster);
+        return;
+    }
+
+    const token = localStorage.getItem('jwt_token') || 'mock-jwt-token';
+    try {
+        const res = await apiFetch(resolveHalUrl(transferLink.href), {
+            method: transferLink.method,
+            headers: {
+                'Content-Type': 'application/json',
+                'X-Player-Id': CURRENT_USER_ID,
+                'Authorization': `Bearer ${token}`
+            },
+            body: JSON.stringify({ newCaptainId })
+        });
+
+        if (res.ok) {
+            const card = document.getElementById('match-result-card');
+            if (card) card.innerHTML = '';
+            await loadRoster();
+            return;
+        }
+
+        showTransferError(await readTransferError(res));
+        // 403 і 409 означають, що сторінка показує старий стан, тому теж оновлюємо
+        if (res.status === 403 || res.status === 409) {
+            await loadRoster();
+        }
+    } catch (e) {
+        showTransferError(e.message || 'Network error');
+    }
+}
+window.transferCaptain = transferCaptain;
 
 async function executeHalAction(link) {
     const token = localStorage.getItem('jwt_token') || 'mock-jwt-token';

@@ -4,6 +4,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 
@@ -23,6 +24,8 @@ import io.micronaut.http.annotation.Put;
 import io.micronaut.serde.annotation.Serdeable;
 import io.micronaut.validation.Validated;
 import jakarta.inject.Inject;
+import jakarta.validation.ConstraintViolation;
+import jakarta.validation.ConstraintViolationException;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -239,6 +242,17 @@ public class RosterController {
     public HttpResponse<ErrorDto> handleNotFound(HttpRequest<?> request, RosterNotFoundException ex) {
         log.warn("Roster not found: {}", ex.getMessage());
         return HttpResponse.notFound(new ErrorDto("ROSTER_NOT_FOUND", ex.getMessage()));
+    }
+
+    // помилки валідації теж віддаємо як ErrorDto (lab 2, 1.3)
+    @Error(exception = ConstraintViolationException.class)
+    public HttpResponse<ErrorDto> handleValidationError(HttpRequest<?> request, ConstraintViolationException ex) {
+        String message = ex.getConstraintViolations().stream()
+            .map(ConstraintViolation::getMessage)
+            .sorted()
+            .collect(Collectors.joining("; "));
+        log.warn("Validation error: {}", message);
+        return HttpResponse.badRequest(new ErrorDto("VALIDATION_ERROR", message));
     }
 
     @Error(exception = DomainException.class)

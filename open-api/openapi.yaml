@@ -13,6 +13,24 @@ servers:
     description: Rank Calculator Service (Stateless Internal Engine)
 
 paths:
+  /api/v1/health:
+    get:
+      summary: Liveness check (all three services, no token needed)
+      tags: [Observability]
+      responses:
+        '200':
+          description: Service is up (and its database, if it has one)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+        '503':
+          description: Database is not reachable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+
   /api/v1/auth/login:
     post:
       summary: Authenticate player and issue JWT token
@@ -138,6 +156,30 @@ paths:
       responses:
         '200':
           description: Captain transferred
+        '400':
+          description: Validation error or self transfer
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDto'
+        '403':
+          description: Forbidden - not the roster captain
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDto'
+        '404':
+          description: Roster not found or new captain is not a roster member
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDto'
+        '409':
+          description: Roster is LOCKED or ARCHIVED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDto'
 
   /api/v1/rosters/{id}/lock:
     post:
@@ -315,6 +357,21 @@ components:
       bearerFormat: JWT
 
   schemas:
+    HealthResponse:
+      type: object
+      required: [status, service]
+      properties:
+        status:
+          type: string
+          enum: [UP, DOWN]
+        service:
+          type: string
+          example: roster-service
+        database:
+          type: string
+          enum: [UP, DOWN]
+          description: Only for services with PostgreSQL (roster, match-analytics)
+
     LoginRequest:
       type: object
       required: [playerTag, pin]
